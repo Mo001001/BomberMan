@@ -49,7 +49,7 @@ The collision effects include:
 
 - **Player:** Loses health unless temporarily invulnerable.
 - **Simple Wall:** Can be destroyed.
-- **Hard Wall:** Blocks the explosion and remains in the arena.
+- **Hard Wall:** Remains in the arena after an explosion. The blast can reach targets on the other side.
 - **Bomb:** Can trigger another explosion (chain reaction).
 
 The collision logic is handled through `Explosion`, `CollisionManager`, and the collision callbacks of the affected objects.
