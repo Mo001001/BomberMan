@@ -41,6 +41,12 @@ AI-generated explanations were compared with the actual Java source code to veri
 - **How the issue was identified:** Source code inspection and global search (`Ctrl+Shift+F`) for `keyManager.` revealed that `Player` reads the input states from `KeyManager`. Further inspection of `KeyManager.java` confirmed that it does not directly reference or control the `Player` class.
 - **Correction:** `KeyManager` does not directly control or notify the `Player` entity. Instead, it acts as an input state provider by updating keyboard states. The `Player` actively reads these states and handles its own movement logic. Therefore, the relationship follows a pull-based input mechanism, with `Player` depending on `KeyManager`. Notably, `KeyManager.tick()` must execute before `arenaModel.update()` (as seen in `ArenaState.java`); otherwise, `Player` may process stale input states.
 
+> **Evidence Screenshot 1 (KeyManager - No reference to Player):**
+> ![KeyManager Source](evidence/keymanager-no-player-ref.png)
+> 
+> **Evidence Screenshot 2 (Player actively reads KeyManager states):**
+> ![Player Source](evidence/player-reads-keymanager.png)
+
 ## 4. Verification Limitation
 
 The current analysis is based primarily on static source code inspection rather than comprehensive runtime execution.
