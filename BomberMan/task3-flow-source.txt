@@ -1,0 +1,453 @@
+===== AbstractEntity.java =====
+package it.bomberman.entities;
+
+import it.bomberman.collisions.Body;
+import it.bomberman.collisions.Vector2;
+
+public abstract class AbstractEntity implements Entity {
+	protected int x;
+	protected int y;
+	protected int width;
+	protected int height;
+	protected EntityController controller;
+	protected Body body;
+
+	protected AbstractEntity(int x, int y, int width, int height, EntityController controller) {
+		this.x = x;
+		this.y = y;
+		this.width = width;
+		this.height = height;
+		this.controller = controller;
+		initBody();
+	}
+
+	protected abstract void initBody();
+
+	@Override
+	public Body getBody() {
+		return this.body;
+	}
+
+	@Override
+	public Vector2 getPosition() {
+		return Vector2.unmodifiableVector2(new Vector2(x, y));
+	}
+}
+===== Entity.java =====
+package it.bomberman.entities;
+
+import java.awt.Graphics;
+
+import it.bomberman.collisions.ICollidable;
+
+public interface Entity extends ICollidable{
+	
+	public void tick();
+
+	public void render(Graphics g);
+
+}
+
+===== Bomb.java =====
+package it.bomberman.entities;
+
+import java.awt.Graphics;
+import java.awt.image.BufferedImage;
+import it.bomberman.collisions.Body;
+import it.bomberman.collisions.ICollidable;
+import it.bomberman.collisions.Rectangle;
+import it.bomberman.gfx.Animation;
+import it.bomberman.gfx.Assets;
+
+public class Bomb extends AbstractEntity {
+
+	public static final long DEFAULT_TIMER_LENGTH = (long) 3e+9; // 3s espressi in nano secondi
+	public static final int DEFAULT_WIDTH = 100;
+	public static final int DEFAULT_EXPLOSION_EXTENTION = 1;
+	private static final int SCALE = 2;
+
+	private long startTime;
+	private int explosionExtention;
+	private boolean exploded = false;
+	private Animation animation;
+
+	protected Bomb(int x, int y, int width, int height, EntityController controller) {
+		super(x, y, width, height, controller);
+	}
+
+	public Bomb(int x, int y, int explosionExtension, EntityController controller) {
+		this(x, y, DEFAULT_WIDTH, DEFAULT_WIDTH, controller);
+		this.exploded = false;
+		this.explosionExtention = explosionExtension;
+		this.animation = new Animation(600, Assets.bomb);
+		this.startTime = System.nanoTime();
+	}
+
+	@Override
+	protected void initBody() {
+		this.body = new Body();
+		this.body.add(new Rectangle(x, y, width, height));
+	}
+
+	@Override
+	public void tick() {
+		long now = System.nanoTime();
+		if (now - this.startTime > DEFAULT_TIMER_LENGTH) {
+			this.explode();
+		}
+		this.animation.tick();
+	}
+
+	@Override
+	public void render(Graphics g) {
+		g.drawImage(getCurrentAnimationFrame(), this.x - 40, this.y - 20, this.width * SCALE, this.height * SCALE,
+				null);
+	}
+
+	public void explode() {
+		this.exploded = true;
+
+		this.controller.register(new Explosion(this.x, this.y, this.explosionExtention, this.controller));
+		this.dispose();
+	}
+
+	@Override
+	public boolean shouldCollide(ICollidable collidable) {
+		return collidable instanceof Explosion;
+	}
+
+	@Override
+	public void collision(ICollidable collidable) {
+		if (collidable instanceof Explosion) {
+			this.collision((Explosion) collidable);
+		}
+	}
+
+	public void collision(Explosion explosion) {
+		this.explode();
+	}
+
+	@Override
+	public void dispose() {
+		this.controller.notifyDisposal(this);
+	}
+
+	public boolean hasFinished() {
+		return this.exploded;
+	}
+
+	private BufferedImage getCurrentAnimationFrame() {
+		return this.animation.getCurrentFrame();
+	}
+
+}
+
+===== Explosion.java =====
+package it.bomberman.entities;
+
+import java.awt.Color;
+import java.awt.Graphics;
+
+import it.bomberman.collisions.Body;
+import it.bomberman.collisions.ICollidable;
+import it.bomberman.collisions.Rectangle;
+import it.bomberman.collisions.Vector2;
+import it.bomberman.gfx.Assets;
+
+public class Explosion implements Entity {
+
+	/**
+	 * Un esplosione si occupa di gestire due Shape Rettangolari e di innescare
+	 * collisioni con Player, Wall e Bomb
+	 * 
+	 * @param x
+	 * @param y
+	 * @param width
+	 * @param height
+	 */
+
+	public static final long DEFAULT_TIMER_LENGTH = (long) 1e9; // 1s espressi in nano secondi
+	public static final int DEFAULT_EXPLOSION_EXTENSION = 1;
+	public static final int UNIT = WallFactoryImpl.DEFAULT_WALL_WIDTH;
+	public static final int THICKNESS = 35;
+	private int explExtension;
+	private long startTime;
+	private int x;
+	private int y;
+	private EntityController controller;
+	private Body body;
+
+	public Explosion(int x, int y, int explExtension, EntityController controller) {
+		this.x = x;
+		this.y = y;
+		this.explExtension = explExtension;
+		this.controller = controller;
+		initBody();
+		this.startTime = System.nanoTime();
+	}
+
+	private void initBody() {
+		this.body = new Body();
+		int w = (1 + 2 * this.explExtension) * UNIT;
+		this.body.add(new Rectangle(this.x - (w - THICKNESS) / 2, this.y, w, THICKNESS));
+		this.body.add(new Rectangle(this.x, this.y - (w - THICKNESS) / 2, THICKNESS, w));
+	}
+
+	@Override
+	public void tick() {
+		if (System.nanoTime() - this.startTime > DEFAULT_TIMER_LENGTH) {
+			this.end();
+		}
+		this.controller.checkAndResolveCollisions(this);
+	}
+
+	@Override
+	public void render(Graphics g) {
+		int centerX = this.x - 8;
+		int centerY = this.y - 15;
+		this.body.render(g, Color.YELLOW);
+
+		// scale � dovuto al crop non corretto
+		// viene lasciato un bordo trasparente in alpha layer intorno alla Image
+		// Deve essere corretto in Assetts
+		double scaleX = 2.135;
+		double scaleY = 2.5;
+		Rectangle rect = (Rectangle) this.body.getBoundingShapes().get(0);
+		int x = rect.getPosition().getX();
+		int y = rect.getPosition().getY();
+		int w = (int) (rect.getWidth() * scaleX);
+		int h = (int) (rect.getHeight() * scaleY);
+		// UP|DOWN
+		g.drawImage(Assets.explosion[1], x, y, w, h, null);
+		rect = (Rectangle) this.body.getBoundingShapes().get(1);
+		x = rect.getPosition().getX();
+		y = rect.getPosition().getY();
+		w = (int) (rect.getWidth() * scaleY);
+		h = (int) (rect.getHeight() * scaleX);
+		// LEFT|RIGHT
+		g.drawImage(Assets.explosion[2], x, y, w, h, null);
+
+		// CENTER
+		g.drawImage(Assets.explosion[0], centerX, centerY, w - 8, w, null);
+
+	}
+
+	@Override
+	public Vector2 getPosition() {
+		return Vector2.unmodifiableVector2(new Vector2(this.x, this.y));
+	}
+
+	@Override
+	public boolean shouldCollide(ICollidable collidable) {
+		return (collidable instanceof Player || collidable instanceof Wall || collidable instanceof Bomb);
+	}
+
+	public void collision(Player player) {
+		player.collision(this);
+	}
+
+	public void collision(Bomb bomb) {
+		// unused
+	}
+
+	// innesca la collisione e la lascia gestire all'oggetto specifico
+	public void collision(ICollidable collidable) {
+		collidable.collision(this);
+		// if (collidable instanceof Wall) {
+		// collision((Wall) collidable);
+		// } else if (collidable instanceof Player) {
+		// collision((Player) collidable);
+		// } else if (collidable instanceof Bomb) {
+		// collision((Bomb) collidable);
+		// }
+	}
+
+	// public void collision(Wall wall) {
+	// // Explosion serve solo a innescare collisioni in altre Entity
+	// // per questo le consguenze delle collisioni sono gestite in Wall
+	// wall.collision(this);
+	// }
+
+	@Override
+	public Body getBody() {
+		return this.body;
+	}
+
+	public void end() {
+		this.controller.notifyDisposal(this);
+	}
+
+	@Override
+	public void dispose() {
+		this.controller.notifyDisposal(this);
+	}
+}
+
+===== CollisionManager.java =====
+package it.bomberman.collisions;
+
+import java.util.HashSet;
+import java.util.Set;
+
+public class CollisionManager {
+	private Set<ICollidable> collidables;
+
+	public CollisionManager() {
+		this.collidables = new HashSet<ICollidable>();
+	}
+
+	public void register(ICollidable coll) {
+		this.collidables.add(coll);
+	}
+	
+	public void remove(ICollidable coll) {
+		this.collidables.remove(coll);
+	}
+
+	public boolean verifyCollision(ICollidable col) {
+		/**
+		 * Verifica se l'oggetto collide con qualcosa
+		 */
+		return this.collidables.stream()
+				.filter(col::shouldCollide)
+				.filter(c -> col.getBody().checkCollision(c.getBody()))
+				.count() > 0;
+	}
+
+	public void checkAndResolveCollisions(ICollidable col) {
+		this.collidables.stream()
+				.filter(col::shouldCollide)
+				.filter(c -> col.getBody().checkCollision(c.getBody()))
+				.forEach(col::collision);
+	}
+}
+
+===== KeyManager.java =====
+package it.bomberman.input;
+
+import java.awt.event.KeyEvent;
+import java.awt.event.KeyListener;
+
+public class KeyManager implements KeyListener {
+
+	private boolean[] keys;
+	public boolean up, down, right, left, drop;
+	public boolean up2, down2, right2, left2, drop2;
+
+	public KeyManager() {
+		keys = new boolean[256];
+	}
+
+	public void tick() {
+		up = keys[KeyEvent.VK_W];
+		down = keys[KeyEvent.VK_S];
+		right = keys[KeyEvent.VK_D];
+		left = keys[KeyEvent.VK_A];
+		drop = keys[KeyEvent.VK_SPACE];
+		up2 = keys[KeyEvent.VK_UP];
+		down2 = keys[KeyEvent.VK_DOWN];
+		right2 = keys[KeyEvent.VK_RIGHT];
+		left2 = keys[KeyEvent.VK_LEFT];
+		drop2 = keys[KeyEvent.VK_ENTER];
+	}
+
+	@Override
+	public void keyPressed(KeyEvent e) {
+		keys[e.getKeyCode()] = true;
+	}
+
+	@Override
+	public void keyReleased(KeyEvent e) {
+		keys[e.getKeyCode()] = false;
+	}
+
+	@Override
+	public void keyTyped(KeyEvent e) {
+	}
+}
+
+===== MenuController.java =====
+package it.bomberman.menu;
+
+public class MenuController {
+
+	private MenuView menuView;
+	private boolean running = false;
+	private long targetTime = 16666667; // 60fps
+	private final long CONST = (long) 1e6;
+	private long frameEnd;
+	private long elapsed = 0;
+
+	public MenuController(MenuView menuView) {
+		this.menuView = menuView;
+	}
+
+	public void start() {
+		this.running = true;
+		Thread t = new Thread(this::run);
+		t.start();
+	}
+
+	private void run() {
+		while (this.running == true) {
+			final long start = System.nanoTime();
+			this.menuView.update();
+			//this.menuView.draw();
+			this.elapsed = System.nanoTime() - start;
+			long wait = (targetTime - elapsed) / CONST + 1;
+			if (wait < 0) {
+				wait = 5;
+			}
+			try {
+				Thread.sleep(wait);
+			} catch (Exception e) {
+				e.printStackTrace();
+			}
+			final long tmp = System.nanoTime();
+			this.frameEnd = tmp;
+		}
+	}
+}
+
+===== MenuView.java =====
+package it.bomberman.menu;
+
+import java.awt.Dimension;
+import java.awt.Graphics;
+
+import javax.swing.JFrame;
+import javax.swing.WindowConstants;
+
+import it.bomberman.states.GameStateManager;
+
+public class MenuView extends JFrame {
+
+	private static final long serialVersionUID = 1L;
+	private transient GameStateManager gameStateManager;
+
+	public MenuView() {
+		gameStateManager = new GameStateManager(this);
+		this.setName("BomberMan Menu");
+		this.gameStateManager.setState(GameStateManager.MENUSTATE);
+		this.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
+		this.setResizable(false);
+		this.setPreferredSize(new Dimension(1200, 800));
+		this.pack();
+		this.setLocationRelativeTo(null);
+		this.setVisible(true);
+	}
+
+	@Override
+	public void paint(Graphics g) {
+		super.paint(g);
+		draw();
+	}
+
+	public void draw() {
+		// default behavior
+	}
+
+	public void update() {
+		this.gameStateManager.update();
+	}
+}

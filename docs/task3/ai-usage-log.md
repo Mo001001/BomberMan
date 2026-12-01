@@ -1,40 +1,62 @@
 # AI Usage and Verification Log
-下面是可填写的记录模板。AI 工具、日期和实际提问内容要按照你们真实使用的情况填写，不要伪造使用记录。
+**Zhou Mo — Game State & Application Control**  
+**Date:** 1 December 2026
 ## 1. AI Tool Used
 
 | Item | Details |
 |---|---|
 | AI Tool | ChatGPT |
 | Project | BomberMan |
+| Module | Game State & Application Control |
 | Programming Language | Java |
-| Purpose | Program comprehension and execution-flow analysis |
+| Purpose | Class analysis, game state management, and execution-flow analysis |
 
 ## 2. AI-Assisted Activities
 
 | Activity | AI Assistance | Source Code Checked |
 |---|---|---|
-| System overview | Explained the main game functionalities | Project source code and README |
-| Component analysis | Identified major packages and their responsibilities | Java package structure |
-| Class analysis | Explained important classes and their roles | `Player.java`, `Bomb.java`, `Explosion.java` |
-| Execution flow | Explained player input, bomb placement, and game-over flow | `ArenaState.java`, `ArenaModelImpl.java` |
-| Collision analysis | Explained collision detection and effects | `CollisionManager.java`, `Explosion.java` |
+| System overview | Explained the main game startup process and functionalities. | `BomberManLauncher.java`, project source code |
+| Component analysis | Identified the responsibilities of the game state and application control components. | `it.bomberman.launcher`, `it.bomberman.gamestates`, `it.bomberman.arena` packages |
+| Class analysis | Explained the responsibilities of the nine assigned classes and their relationships. | `GameState.java`, `GameStateManager.java`, `MenuState.java`, `HelpState.java`, `ArenaState.java`, `WinnerState.java`, `ArenaModel.java`, `ArenaModelImpl.java`, `BomberManLauncher.java` |
+| Execution flow | Explained application startup, state transitions, gameplay updates, and game-over flow. | `BomberManLauncher.java`, `GameStateManager.java`, `ArenaState.java`, `ArenaModelImpl.java` |
+| Runtime testing | Provided a manual testing procedure for the main game states. | Running BomberMan application |
 
 ## 3. AI Output Verification
 
-AI-generated explanations were compared with the actual source code.
+AI-generated explanations were compared with the actual source code and runtime behaviour.
 
-One verified example:
+**Example 1: Incomplete Application Startup Analysis**
 
-- **Potential misleading explanation:** The bomb directly damages the player when its timer expires.
-- **Source code evidence:** `Bomb.explode()` creates an `Explosion` object. The explosion then checks collisions with players, walls, and other bombs.
-- **Correction:** The explosion object handles the collision effects, while the bomb is responsible for timing and triggering the explosion.
+- **Initial AI limitation:** The initial analysis could not explain the application entry point because `BomberManLauncher.java` was not provided.
+- **Source code evidence:** `BomberManLauncher.main()` creates `MenuView` and `MenuController`, then calls `menuController.start()`.
+- **Correction:** The application starts through `MenuView` and `MenuController`. The internal implementation of `MenuController.start()` requires separate verification.
 
-## 4. Verification Limitation
+**Example 2: Game State Management**
 
-The current analysis is mainly based on source code inspection.
+- **AI explanation:** `GameStateManager` manages transitions between Menu, Help, Arena, and Winner states.
+- **Source code evidence:** `GameStateManager.setState()` creates the selected state, updates the JFrame content pane, and calls `init()`.
+- **Correction:** The explanation was confirmed by inspecting `GameStateManager.java` and the individual state classes.
 
-Runtime testing and screenshots should be added after the application is executed and the relevant game behaviours are tested.
+## 4. Runtime Verification and Limitations
+
+The application was successfully built and launched using Java 17 and Gradle 8.3.
+
+Manual runtime testing confirmed:
+
+- The main menu appeared and keyboard navigation worked.
+- The Help state displayed correctly.
+- The Arena state loaded and gameplay controls worked.
+- The Winner state appeared after the game ended.
+- Retry restarted the game, and Quit exited the application.
+
+Screenshots of the Help and Winner states were included in `class-analysis.md`.
+
+**Verification limitations:**
+
+- The internal implementation of `MenuController.start()` was not included in the reviewed source code.
+- Testing was performed manually rather than through automated unit tests.
+- The potential entity removal queue issue in `ArenaModelImpl.update()` requires further testing to confirm its runtime impact.
 
 ## 5. Conclusion
 
-AI tools helped the team understand the project structure and execution flow. Source code inspection was used to verify AI explanations and improve the accuracy of the analysis.
+ChatGPT helped analyse the Game State & Application Control module, identify important classes, and understand the application execution flow. AI-generated explanations were checked against the Java source code and actual runtime behaviour. This process helped correct incomplete explanations and identify potential maintenance issues.

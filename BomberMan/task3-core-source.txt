@@ -1,0 +1,712 @@
+===== BomberManLauncher.java =====
+package it.bomberman.launcher;
+
+import it.bomberman.menu.MenuController;
+import it.bomberman.menu.MenuView;
+
+public class BomberManLauncher {
+
+	public static void main(String[] args) {
+		MenuView menuView = new MenuView();
+		MenuController menuController = new MenuController(menuView);
+		menuController.start();
+	}
+}
+
+===== GameStateManager.java =====
+package it.bomberman.states;
+
+import java.io.Serializable;
+import java.util.Optional;
+
+import javax.swing.JFrame;
+
+import it.bomberman.entities.Player;
+
+public class GameStateManager implements Serializable {
+
+	public static final int MENUSTATE = 0;
+	public static final int ARENA = 1;
+	public static final int WINNER = 2;
+	public static final int HELP = 3;
+	private GameState state;
+	private JFrame j;
+	private Optional<Player> player;
+
+	public GameStateManager(JFrame j) {
+		this.j = j;
+	}
+
+	public void setState(int state) {
+		this.state = this.initState(state);
+		j.setContentPane(this.state);
+		this.j.validate();
+		this.state.validate();
+		this.state.init();
+	}
+
+	public void update() {
+		this.state.update();
+	}
+
+	public void draw(java.awt.Graphics g) {
+		this.state.draw(g);
+	}
+
+	private GameState initState(int state) {
+		GameState gs = null;
+
+		if (state == MENUSTATE) {
+			gs = new MenuState(this);
+		} else if (state == ARENA) {
+			gs = new ArenaState(this);
+		} else if (state == WINNER) {
+			gs = new WinnerState(this);
+		} else if (state == HELP) {
+			gs = new HelpState(this);
+		}
+
+		return gs;
+	}
+
+	public Optional<Player> getWinner() {
+		return this.player;
+	}
+
+	public void setWinner(Optional<Player> player) {
+		this.player = player;
+	}
+}
+
+===== GameState.java =====
+package it.bomberman.states;
+
+import javax.swing.JPanel;
+
+public abstract class GameState extends JPanel  {
+
+	private static final long serialVersionUID = 1L;
+	protected GameStateManager gameStateManager;
+	
+	public abstract void init();
+
+	public abstract void update();
+
+	public abstract void draw(java.awt.Graphics g);
+
+}
+
+===== ArenaState.java =====
+package it.bomberman.states;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Graphics;
+import java.awt.Toolkit;
+
+import it.bomberman.hud.Hud;
+import it.bomberman.input.KeyManager;
+
+public class ArenaState extends GameState {
+
+	private static final long serialVersionUID = 1L;
+	private KeyManager keyManager;
+	private final Hud hud;
+	private ArenaModel arenaModel;
+	private Color backgroundColor;
+
+	public ArenaState(GameStateManager gsm) {
+		this.gameStateManager = gsm;
+		this.keyManager = new KeyManager();
+		this.arenaModel = new ArenaModelImpl(this.keyManager);
+		this.hud = new Hud(this.arenaModel.getPlayer1(), this.arenaModel.getPlayer2(), this.arenaModel.getClock());
+	}
+
+	public void init() {
+		this.setLayout(new BorderLayout());
+		// setPreferredSize(new Dimension(WIDTH * 3, HEIGHT * 3));
+		setFocusable(true);
+		requestFocus();
+		backgroundColor = new Color(0, 153, 0);
+	}
+
+	@Override
+	public void update() {
+		this.keyManager.tick();
+		this.arenaModel.update();
+		this.hud.update();
+		repaint();
+
+	}
+
+	@Override
+	public void draw(Graphics g) {
+		g.setColor(backgroundColor);
+		g.fillRect(0, 0, 1200, 800);
+		Toolkit.getDefaultToolkit().sync();
+		if (arenaModel.gameOver()) {
+			this.gameStateManager.setWinner(this.arenaModel.getWinner());
+			this.gameStateManager.setState(GameStateManager.WINNER);
+		} else {
+			this.arenaModel.getDrawables().stream().forEach(e -> e.render(g));
+			Toolkit.getDefaultToolkit().sync();
+			this.hud.render(g);
+		}
+	}
+
+	@Override
+	public void paint(Graphics g) {
+		super.paint(g);
+		draw(g);
+	}
+
+	@Override
+	public void addNotify() {
+		super.addNotify();
+		addKeyListener(this.keyManager);
+	}
+}
+
+===== ArenaModel.java =====
+package it.bomberman.states;
+
+import java.util.List;
+import java.util.Optional;
+
+import it.bomberman.entities.Entity;
+import it.bomberman.entities.Player;
+import it.bomberman.hud.Clock;
+
+public interface ArenaModel {
+	public void update();
+
+	public void register(Entity entity);
+
+	public List<Entity> getDrawables();
+
+	public Player getPlayer1();
+
+	public Player getPlayer2();
+
+	public Clock getClock();
+
+	public Optional<Player> getWinner();
+
+	public boolean gameOver();
+}
+
+===== ArenaModelImpl.java =====
+package it.bomberman.states;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+import java.util.stream.IntStream;
+import it.bomberman.collisions.CollisionManager;
+import it.bomberman.collisions.ICollidable;
+import it.bomberman.entities.Entity;
+import it.bomberman.entities.EntityController;
+import it.bomberman.entities.Player;
+import it.bomberman.entities.PowerUp;
+import it.bomberman.entities.Wall;
+import it.bomberman.entities.WallFactory;
+import it.bomberman.entities.WallFactoryImpl;
+import it.bomberman.entities.PowerUp.PowerUpType;
+import it.bomberman.hud.Clock;
+import it.bomberman.input.KeyManager;
+
+public class ArenaModelImpl implements ArenaModel, EntityController {
+	private CollisionManager collisionMan;
+	private WallFactory wallFactory;
+	private Player player1;
+	private Player player2;
+	private List<Entity> registerLater;
+	private List<Entity> removeLater;
+	private Clock clock;
+	private boolean gameOver = false;
+	private Optional<Player> winner;
+	private List<Entity> entities;
+	private static final int WALL_SPAWN_PROBABILITY = 60;
+	private static final int POWER_UP_SPAWN_PROBABILITY = 20;
+
+	public ArenaModelImpl(KeyManager keyManager) {
+		player1 = new Player(70, 135, 1, keyManager, this);
+		player2 = new Player(1060, 635, 2, keyManager, this);
+
+		this.winner = Optional.empty();
+		this.clock = new Clock(200);
+		this.entities = new ArrayList<>();
+		this.registerLater = new ArrayList<>();
+		this.removeLater = new ArrayList<>();
+		this.collisionMan = new CollisionManager();
+		this.wallFactory = new WallFactoryImpl();
+		initMapLimitWalls();
+		register(player1);
+		register(player2);
+	}
+
+	@Override
+	public void update() {
+		this.registerLater.stream().forEach(this::registerListed);
+		this.registerLater.clear();
+		this.removeLater.stream().forEach(this::removeListed);
+		this.registerLater.clear();
+		this.entities.stream().forEach(Entity::tick);
+		this.checkClock();
+	}
+
+	public void checkClock() {
+		if ("000".equals(this.clock.getTime()) || this.player1.getHealth() == 0 || this.player2.getHealth() == 0) {
+			gameOver = true;
+			if (player1.getHealth() > player2.getHealth()) {
+				this.winner = Optional.of(player1);
+			} else if (player2.getHealth() > player1.getHealth()) {
+				this.winner = Optional.of(player2);
+			}
+		}
+	}
+
+	public Optional<Player> getWinner() {
+		return this.winner;
+	}
+
+	public boolean gameOver() {
+		return this.gameOver;
+	}
+
+	public Clock getClock() {
+		return this.clock;
+	}
+
+	@Override
+	public void register(Entity entity) {
+		this.registerLater.add(entity);
+	}
+
+	private void registerListed(Entity entity) {
+		this.collisionMan.register(entity);
+		this.entities.add(entity);
+	}
+
+	@Override
+	public List<Entity> getDrawables() {
+		return Collections.unmodifiableList(this.entities);
+	}
+
+	private void initMapLimitWalls() {
+		Random random = new Random();
+		List<Wall> walls = new ArrayList<>();
+		int xLimit = 13;
+		int yLimit = 8;
+		int unit = WallFactoryImpl.DEFAULT_WALL_WIDTH;
+
+		// Add walls on the map boundaries
+		IntStream.range(0, xLimit).forEach(i -> {
+			walls.add(wallFactory.hardWall(unit * i - 50, 50, this));
+			walls.add(wallFactory.hardWall(unit * i - 50, 50 + unit * (yLimit - 1), this));
+		});
+		IntStream.range(1, yLimit).forEach(i -> {
+			walls.add(wallFactory.hardWall(-50, 50 + i * unit, this));
+			walls.add(wallFactory.hardWall((xLimit - 1) * unit - 50, 50 + i * unit, this));
+		});
+
+		// Add walls and power-ups inside the map
+		IntStream.range(1, xLimit - 1).forEach(i -> {
+			IntStream.range(1, yLimit - 1).forEach(j -> {
+				if (j % 2 == 0 && i % 2 == 0) {
+					Wall w = wallFactory.hardWall(unit * i - 50, unit * j + 50, this);
+					walls.add(w);
+				} else if (correctBuild(i, j)) {
+					int r = random.nextInt(100);
+					if (r <= WALL_SPAWN_PROBABILITY) {
+						Wall w = wallFactory.simpleWall(unit * i - 50, unit * j + 50, this);
+						walls.add(w);
+					} else if (r <= POWER_UP_SPAWN_PROBABILITY + WALL_SPAWN_PROBABILITY) {
+						PowerUp p = PowerUp.PowerUpBuilder.newBuilder()
+								.setController(this)
+								.setX(unit * i - 25)
+								.setY(unit * j + 75)
+								.setType(PowerUpType.values()[random.nextInt(PowerUpType.values().length)])
+								.setValue(1)
+								.build();
+						register(p);
+					}
+				}
+			});
+		});
+
+		walls.forEach(this::register);
+	}
+
+	private boolean correctBuild(int i, int j) {
+		int xLimit = 13;
+		int yLimit = 8;
+		// Check if the slot is near any player
+		boolean nearPlayer1 = (i == 1 && (j == 1 || j == 2)) || (j == 1 && (i == 1 || i == 2));
+		boolean nearPlayer2 = (i == xLimit - 2 && (j == yLimit - 2 || j == yLimit - 3))
+				|| (j == yLimit - 2 && (i == xLimit - 2 || i == xLimit - 3));
+		// Return true if the slot is not near any player
+		return !(nearPlayer1 || nearPlayer2);
+	}
+
+	@Override
+	public void notifyDisposal(Entity entity) {
+		this.removeLater.add(entity);
+	}
+
+	private void removeListed(Entity entity) {
+		this.entities.remove(entity);
+		this.collisionMan.remove(entity);
+	}
+
+	@Override
+	public boolean verifyCollision(ICollidable col) {
+		return this.collisionMan.verifyCollision(col);
+	}
+
+	@Override
+	public Player getPlayer1() {
+		return this.player1;
+	}
+
+	@Override
+	public Player getPlayer2() {
+		return this.player2;
+	}
+
+	@Override
+	public void checkAndResolveCollisions(ICollidable coll) {
+		this.collisionMan.checkAndResolveCollisions(coll);
+	}
+
+}
+
+===== EntityController.java =====
+package it.bomberman.entities;
+
+import it.bomberman.collisions.ICollidable;
+
+public interface EntityController {
+	public void register(Entity entity);
+
+	public void notifyDisposal(Entity entity);
+
+	public boolean verifyCollision(ICollidable coll);
+
+	public void checkAndResolveCollisions(ICollidable coll);
+}
+
+===== Player.java =====
+package it.bomberman.entities;
+
+import java.awt.Graphics;
+import java.awt.image.BufferedImage;
+import java.util.HashSet;
+import java.util.Set;
+
+import it.bomberman.collisions.Body;
+import it.bomberman.collisions.ICollidable;
+import it.bomberman.collisions.Rectangle;
+import it.bomberman.collisions.Vector2;
+import it.bomberman.entities.PowerUp.PowerUpType;
+import it.bomberman.gfx.Animation;
+import it.bomberman.gfx.Assets;
+import it.bomberman.input.KeyManager;
+
+public class Player extends AbstractEntity {
+
+	public static final long DEFAULT_DROP_COOL_DOWN = (long) 5e8; // 0.5 s
+	public static final int DEFAULT_PLAYER_WIDTH = 108;
+	public static final int DEFAULT_PLAYER_HEIGHT = 90;
+	public static final int SPEED_MULTIPLIER = 2;
+	private static final int CROP_OFFSET_X = 17;
+	private static final int CROP_OFFSET_Y = 22;
+	private Animation animDown;
+	private Animation animUp;
+	private Animation animLeft;
+	private Animation animRight;
+	private Animation animBomb;
+	private KeyManager keyManager;
+	private int playerNumb;
+	private Body body;
+
+	private final int initialPosX;
+	private final int initialPosY;
+	private int health;
+	private int speed;
+	private int nBombs;
+	private int bombExtension;
+
+	private long spawnTime;
+	private boolean invulnerable;
+
+	private long lastBombDroppedTime = 0;
+	private long bombDroppedCoolDown = DEFAULT_DROP_COOL_DOWN;
+	private int xMove;
+	private int yMove;
+	private Set<Bomb> bombs;
+
+	protected Player(int x, int y, int width, int height, EntityController controller) {
+		super(x, y, width, height, controller);
+		this.initialPosX = x;
+		this.initialPosY = y;
+		init();
+	}
+
+	public Player(int x, int y, int n, KeyManager keyManager, EntityController controller) {
+		this(x, y, DEFAULT_PLAYER_WIDTH, DEFAULT_PLAYER_HEIGHT, controller);
+		this.playerNumb = n;
+		this.keyManager = keyManager;
+
+		this.bombs = new HashSet<>();
+
+		if (playerNumb == 1) {
+			animDown = new Animation(150, Assets.player_d);
+			animUp = new Animation(150, Assets.player_u);
+			animLeft = new Animation(150, Assets.player_l);
+			animRight = new Animation(150, Assets.player_r);
+			animBomb = new Animation(150, Assets.player_bomb);
+		}
+		if (playerNumb == 2) {
+			animDown = new Animation(150, Assets.player_d2);
+			animUp = new Animation(150, Assets.player_u2);
+			animLeft = new Animation(150, Assets.player_l2);
+			animRight = new Animation(150, Assets.player_r2);
+			animBomb = new Animation(200, Assets.player_bomb2);
+		}
+	}
+
+	private void init() {
+		this.x = initialPosX;
+		this.y = initialPosY;
+		this.health = 1;
+		this.nBombs = 1;
+		this.speed = 1;
+		this.bombExtension = 1;
+		this.invulnerable = true;
+		this.spawnTime = System.nanoTime();
+	}
+
+	@Override
+	protected void initBody() {
+		this.body = new Body();
+		this.body.add(new Rectangle(this.x + CROP_OFFSET_X, this.y + CROP_OFFSET_Y, 40, 70));
+	}
+
+	public void getInput() {
+		xMove = 0;
+		yMove = 0;
+
+		// v(x) = 2x + 2
+		int s = SPEED_MULTIPLIER * this.speed + 2;
+
+		if (this.playerNumb == 1) {
+			handlePlayer1Movement(s);
+			handlePlayer1BombDrop();
+		}
+
+		if (this.playerNumb == 2) {
+			handlePlayer2Movement(s);
+			handlePlayer2BombDrop();
+		}
+	}
+
+	private void handlePlayer1Movement(int s) {
+		if (this.keyManager.up)
+			yMove -= s;
+		if (this.keyManager.down)
+			yMove = s;
+		if (this.keyManager.left)
+			xMove -= s;
+		if (this.keyManager.right)
+			xMove = s;
+	}
+
+	private void handlePlayer2Movement(int s) {
+		if (this.keyManager.up2)
+			yMove -= s;
+		if (this.keyManager.down2)
+			yMove = s;
+		if (this.keyManager.left2)
+			xMove -= s;
+		if (this.keyManager.right2)
+			xMove = s;
+	}
+
+	private void handlePlayer1BombDrop() {
+		if (this.keyManager.drop && playerNumb == 1) {
+			dropBomb();
+		}
+	}
+
+	private void handlePlayer2BombDrop() {
+		if (this.keyManager.drop2 && playerNumb == 2) {
+			dropBomb();
+		}
+	}
+
+	@Override
+	public void tick() {
+		if (System.nanoTime() - this.spawnTime > 2e9) {
+			this.invulnerable = false;
+		}
+		this.bombs.removeIf(Bomb::hasFinished);
+		animDown.tick();
+		animLeft.tick();
+		animRight.tick();
+		animUp.tick();
+		animBomb.tick();
+
+		getInput();
+		int oldX = this.x;
+		int oldY = this.y;
+		this.x += xMove;
+		this.y += yMove;
+		this.body.move(this.x + CROP_OFFSET_X, this.y + CROP_OFFSET_Y);
+		if (this.controller.verifyCollision(this)) {
+			this.x = oldX;
+			this.y = oldY;
+			this.xMove = 0;
+			this.yMove = 0;
+			this.body.move(this.x + CROP_OFFSET_X, this.y + CROP_OFFSET_Y);
+		}
+	}
+
+	@Override
+	public void render(Graphics g) {
+		g.drawImage(getCurrentAnimationFrame(), x, y, width, height, null);
+	}
+
+	private BufferedImage getCurrentAnimationFrame() {
+		if (this.keyManager.drop && playerNumb == 1 && canDropBomb()) {
+			return animBomb.getCurrentFrame();
+		}
+		if (this.keyManager.drop2 && playerNumb == 2 && canDropBomb())
+			return animBomb.getCurrentFrame();
+
+		if (xMove < 0) {
+			return animLeft.getCurrentFrame();
+		} else if (xMove > 0) {
+			return animRight.getCurrentFrame();
+		} else if (yMove < 0) {
+			return animUp.getCurrentFrame();
+		} else {
+			return animDown.getCurrentFrame();
+		}
+	}
+
+	@Override
+	public Vector2 getPosition() {
+		return new Vector2(this.x, this.y);
+	}
+
+	@Override
+	public Body getBody() {
+		return this.body;
+	}
+
+	@Override
+	public boolean shouldCollide(ICollidable collidable) {
+		return collidable instanceof Wall;
+	}
+
+	@Override
+	public void collision(ICollidable collidable) {
+		if (collidable instanceof Explosion) {
+			this.collision((Explosion) collidable);
+		}
+		if (collidable instanceof PowerUp) {
+			collision((PowerUp) collidable);
+		}
+	}
+
+	public void collision(Explosion exp) {
+		if (!this.invulnerable) {
+			hit();
+		}
+	}
+
+	public void collision(Wall wall) {
+		// Do Nothing
+		// Die if deathWall
+	}
+
+	public void collision(PowerUp up) {
+		if (up.getType() == PowerUpType.BOMB_NUM) {
+			this.nBombs += up.getValue();
+		}
+
+		if (up.getType() == PowerUpType.LIFE) {
+			this.health += up.getValue();
+		}
+
+		if (up.getType() == PowerUpType.BOMB_EXTENSION) {
+			this.bombExtension += up.getValue();
+		}
+
+		if (up.getType() == PowerUpType.SPEED) {
+			this.speed += up.getValue();
+		}
+	}
+
+	public void dropBomb() {
+		if (canDropBomb()) {
+			Bomb b = new Bomb(this.x + CROP_OFFSET_X, this.y + CROP_OFFSET_Y, this.bombExtension, this.controller);
+			this.bombs.add(b);
+			this.controller.register(b);
+			this.lastBombDroppedTime = System.nanoTime();
+		}
+	}
+
+	@Override
+	public void dispose() {
+		this.controller.notifyDisposal(this);
+	}
+
+	private void die() {
+		if (this.health >= 1) {
+			respawn();
+		} else {
+			this.dispose();
+		}
+	}
+
+	private boolean canDropBomb() {
+		return (this.bombs.isEmpty()) || ((this.bombs.size() < this.nBombs)
+				&& (System.nanoTime() - this.lastBombDroppedTime > this.bombDroppedCoolDown));
+	}
+
+	private void hit() {
+		this.health--;
+		die();
+	}
+
+	private void respawn() {
+		int tmp = this.getHealth();
+		init();
+		this.health = tmp;
+	}
+
+	public int getHealth() {
+		return this.health;
+	}
+
+	public int getSpeed() {
+		return this.speed;
+	}
+
+	public int getBombsNumber() {
+		return nBombs;
+	}
+
+	public int getBombExtension() {
+		return this.bombExtension;
+	}
+
+	public int getPlayerNumb() {
+		return this.playerNumb;
+	}
+
+}

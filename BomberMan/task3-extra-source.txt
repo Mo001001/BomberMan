@@ -1,0 +1,379 @@
+===== Wall.java =====
+package it.bomberman.entities;
+
+public interface Wall extends Entity {
+	
+}
+
+===== PowerUp.java =====
+package it.bomberman.entities;
+
+import java.awt.Graphics;
+
+import it.bomberman.collisions.Body;
+import it.bomberman.collisions.ICollidable;
+import it.bomberman.collisions.Rectangle;
+import it.bomberman.gfx.Assets;
+
+public class PowerUp extends AbstractEntity {
+	private static final int DEFAULT_WIDTH = 50;
+	private PowerUpType type;
+	private int value;
+
+	public enum PowerUpType {
+		LIFE, SPEED, BOMB_NUM, BOMB_EXTENSION
+	}
+
+	protected PowerUp(int x, int y, int width, int height, EntityController controller) {
+		super(x, y, width, height, controller);
+	}
+
+	public PowerUp(int x, int y, int width, int height, PowerUpType type, int value, EntityController controller) {
+		this(x, y, width, height, controller);
+		this.type = type;
+		this.value = value;
+	}
+
+	public PowerUp(int x, int y, PowerUpType type, int value, EntityController controller) {
+		this(x, y, DEFAULT_WIDTH, DEFAULT_WIDTH, controller);
+
+	}
+
+	@Override
+	public boolean shouldCollide(ICollidable collidable) {
+		return collidable instanceof Player;
+	}
+
+	@Override
+	public void collision(ICollidable collidable) {
+		collidable.collision(this);
+		dispose();
+	}
+
+	@Override
+	public void dispose() {
+		this.controller.notifyDisposal(this);
+	}
+
+	@Override
+	public void tick() {
+		this.controller.checkAndResolveCollisions(this);
+	}
+
+	@Override
+	public void render(Graphics g) {
+
+		if (this.type == PowerUpType.SPEED) {
+			g.drawImage(Assets.upgrade[0], x, y, null);
+		}
+		if (this.type == PowerUpType.BOMB_NUM) {
+			g.drawImage(Assets.upgrade[1], x, y, null);
+		}
+		if (this.type == PowerUpType.LIFE) {
+			g.drawImage(Assets.upgrade[2], x, y, null);
+		}
+		if (this.type == PowerUpType.BOMB_EXTENSION) {
+			g.drawImage(Assets.upgrade[3], x, y, null);
+		}
+	}
+
+	public int getValue() {
+		return value;
+	}
+
+	public PowerUpType getType() {
+		return type;
+	}
+
+	public static class PowerUpBuilder {
+		private int x;
+		private int y;
+		private EntityController controller;
+		private PowerUpType type;
+		private int value;
+		private int width = DEFAULT_WIDTH;
+		private int height = DEFAULT_WIDTH;
+
+		private PowerUpBuilder() {
+
+		}
+
+		public PowerUpBuilder setX(int x) {
+			this.x = x;
+			return this;
+		}
+
+		public PowerUpBuilder setY(int y) {
+			this.y = y;
+			return this;
+		}
+
+		public PowerUpBuilder setController(EntityController controller) {
+			this.controller = controller;
+			return this;
+		}
+
+		public PowerUpBuilder setType(PowerUpType type) {
+			this.type = type;
+			return this;
+		}
+
+		/**
+		 * 
+		 * @param value deve essere < di 6 e > 0
+		 * @return
+		 */
+		public PowerUpBuilder setValue(int value) {
+			if (!checkValue(value)) {
+				throw new IllegalArgumentException("Powerup value must be between 1 and 5!");
+			}
+			this.value = value;
+			return this;
+		}
+
+		public PowerUpBuilder setWidth(int width) {
+			this.width = width;
+			return this;
+		}
+
+		public PowerUpBuilder setHeight(int height) {
+			this.height = height;
+			return this;
+		}
+
+		private boolean checkValue(int value) {
+			return value > 0 && value < 6;
+		}
+
+		public PowerUp build() {
+			if (this.controller == null || this.type == null || !checkValue(this.value)) {
+				throw new IllegalStateException("PowerUpBuilder not correctly initialized!");
+			}
+			return new PowerUp(this.x, this.y, this.width, this.height, this.type, this.value, this.controller);
+		}
+
+		public static PowerUpBuilder newBuilder() {
+			return new PowerUpBuilder();
+		}
+	}
+
+	@Override
+	protected void initBody() {
+		this.body = new Body();
+		this.body.add(new Rectangle(x, y, width, height));
+	}
+}
+
+===== WallFactory.java =====
+package it.bomberman.entities;
+
+public interface WallFactory {
+	public Wall mapLimitWall(int x, int y, EntityController controller);
+	public Wall hardWall(int x, int  y, EntityController controller);
+	public Wall simpleWall(int x, int y, EntityController controller);
+	public Wall deathWall(int x, int y, EntityController controller);
+}
+
+===== WallFactoryImpl.java =====
+package it.bomberman.entities;
+
+import java.awt.Graphics;
+import java.util.Random;
+import it.bomberman.collisions.Body;
+import it.bomberman.collisions.ICollidable;
+import it.bomberman.collisions.Rectangle;
+import it.bomberman.collisions.Vector2;
+import it.bomberman.entities.PowerUp.PowerUpType;
+import it.bomberman.gfx.Assets;
+
+public class WallFactoryImpl implements WallFactory {
+	public static final int DEFAULT_WALL_WIDTH = 100;
+	public static final int POWER_UP_DROP_PROBABILITY = 20; // 75%
+
+	@Override
+	public Wall mapLimitWall(int x, int y, EntityController controller) {
+		class MapLimitWall extends HardWall {
+
+			public MapLimitWall(int x, int y, EntityController controller) {
+				super(x, y, controller);
+			}
+
+			@Override
+			public void render(Graphics g) {
+				// Default behavior
+			}
+		}
+		return new MapLimitWall(x, y, controller);
+	}
+
+	@Override
+	public Wall simpleWall(int x, int y, EntityController controller) {
+		return new Wall() {
+			private static final Random random = new Random();
+			private int width = DEFAULT_WALL_WIDTH;
+			private Body body = new Body(new Rectangle(x, y, width, width));
+			private EntityController contr = controller;
+
+			@Override
+			public Vector2 getPosition() {
+				return Vector2.unmodifiableVector2(new Vector2(x, y));
+			}
+
+			@Override
+			public boolean shouldCollide(ICollidable collidable) {
+				return (collidable instanceof Player || collidable instanceof Explosion);
+			}
+
+			@Override
+			public void collision(ICollidable collidable) {
+				if (collidable instanceof Explosion) {
+					this.collision((Explosion) collidable);
+				}
+
+			}
+
+			public void collision(Explosion explosion) {
+				this.dispose();
+			}
+
+			@Override
+			public void tick() {
+				// default behavior
+			}
+
+			@Override
+			public void render(Graphics g) {
+				// le immagini sono da scalare in quanto il crop delle sprite non � perfetto
+				// ma contiene un bordo trasparente in canale alfa.
+				// Deve essere corretto in t.bomberman.gfx. Assets
+				double scale = 1.18;
+				int w = (int) (this.width * scale);
+				int h = (int) (this.width * scale);
+				g.drawImage(Assets.simpleWall, x, y, w, h, null);
+			}
+
+			@Override
+			public Body getBody() {
+				return this.body;
+			}
+
+			@Override
+			public void dispose() {
+				final PowerUpType type = PowerUpType.values()[random.nextInt(PowerUpType.values().length)];
+				if (random.nextInt(100) < POWER_UP_DROP_PROBABILITY) {
+					PowerUp up = PowerUp.PowerUpBuilder.newBuilder()
+							.setX(x + this.width / 4)
+							.setY(y + this.width / 4)
+							.setType(type).setValue(1)
+							.setController(this.contr).build();
+					this.contr.register(up);
+				}
+				this.contr.notifyDisposal(this);
+			}
+		};
+	}
+
+	@Override
+	public Wall hardWall(int x, int y, EntityController controller) {
+
+		return new HardWall(x, y, controller);
+	}
+
+	class HardWall implements Wall {
+		Wall inner;
+		private EntityController controller;
+
+		public HardWall(int x, int y, EntityController controller) {
+			this.inner = simpleWall(x, y, controller);
+			this.controller = controller;
+		}
+
+		@Override
+		public Vector2 getPosition() {
+			return inner.getPosition();
+		}
+
+		@Override
+		public Body getBody() {
+			return inner.getBody();
+		}
+
+		@Override
+		public boolean shouldCollide(ICollidable collidable) {
+			return collidable instanceof Player;
+		}
+
+		@Override
+		public void collision(ICollidable collidable) {
+			// DO NOTHING
+		}
+
+		@Override
+		public void tick() {
+			// DO NOTHING
+		}
+
+		@Override
+		public void render(Graphics g) {
+			double scale = 1.18;
+			int w = (int) (DEFAULT_WALL_WIDTH * scale);
+			int h = (int) (DEFAULT_WALL_WIDTH * scale);
+			g.drawImage(Assets.wall, this.inner.getPosition().getX(), this.inner.getPosition().getY(), w, h, null);
+		}
+
+		@Override
+		public void dispose() {
+			controller.notifyDisposal(this);
+		}
+	}
+
+	@Override
+	public Wall deathWall(int x, int y, EntityController contr) {
+		return null;
+	}
+}
+
+===== Clock.java =====
+package it.bomberman.hud;
+
+import java.util.Timer;
+import java.util.TimerTask;;
+
+public class Clock {
+
+	private Timer timer;
+	private RemindTask remindTask;
+
+	public Clock(int seconds) {
+		this.timer = new Timer();
+		remindTask = new RemindTask(seconds);
+		timer.schedule(remindTask, 0, 1 * 1000);
+	}
+
+	public String getTime() {
+		if (remindTask.getTime() == 0) {
+			return "000";
+		} else {
+			return remindTask.getTime() + "";
+		}
+	}
+
+	public class RemindTask extends TimerTask {
+		int time;
+
+		public RemindTask(int time) {
+			this.time = time;
+		}
+
+		@Override
+		public void run() {
+			if (time != 0) {
+				time--;
+			}
+		}
+
+		public int getTime() {
+			return this.time;
+		}
+	}
+}
