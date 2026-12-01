@@ -38,3 +38,34 @@ Runtime testing and screenshots should be added after the application is execute
 ## 5. Conclusion
 
 AI tools helped the team understand the project structure and execution flow. Source code inspection was used to verify AI explanations and improve the accuracy of the analysis.
+
+---
+
+# AI Usage and Verification Log (Individual)
+
+## 226939-stack — Collision & Physics
+
+| Item | Details |
+|---|---|
+| AI Tool | ChatGPT |
+| Project | BomberMan |
+| Module | Collision & Physics |
+| Date | 1 December 2026 |
+| Purpose | Class analysis, collision logic verification, and AI error correction |
+
+### AI-Assisted Activities
+
+| Activity | AI Assistance | Source Code Checked |
+|---|---|---|
+| Component analysis | Identified the responsibilities of collision boundaries and managers. | `Body.java`, `Circle.java`, `CollisionManager.java`, `Rectangle.java` |
+| Class analysis | Explained relationships between `ICollidable`, `Body`, and `Shape`. | `ICollidable.java`, `Shape.java`, `Vector2.java` |
+| Execution flow | Explained how `CollisionManager` uses streams to detect and delegate collisions. | `CollisionManager.java`, `Body.java` |
+| Runtime testing | Verified collision behavior and test outputs. | `CollisionTestN1.java` |
+
+### AI Output Verification & Correction
+
+- **AI Inaccuracy Identified:** The AI initially claimed `Vector2.distance()` correctly calculates Euclidean distance, failing to flag potential integer overflow. It also overlooked the missing radius logic in `Circle.intersects(Circle)`.
+- **Source Code Evidence:** 
+  1. In `Vector2.java`, `distance()` uses `int` for `xOffset * xOffset`, risking overflow for large coordinates before `Math.sqrt()`.
+  2. In `Circle.java`, `intersects(Circle circle)` only checks `distance <= radius` (using the current circle's radius), ignoring `circle.r`.
+- **Corrected Explanation:** Distance calculation should cast to `double` or use `Math.hypot()`. Circle intersection should be `distance <= this.r + circle.r`.
